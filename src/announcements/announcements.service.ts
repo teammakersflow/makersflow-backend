@@ -4,6 +4,7 @@ import {
 } from '@nestjs/common';
 
 import { PrismaService } from '../prisma/prisma.service';
+import { PushService } from '../push/push.service';
 import { CreateAnnouncementDto } from './dto/create-announcement.dto';
 import { UpdateAnnouncementDto } from './dto/update-announcement.dto';
 
@@ -11,7 +12,33 @@ import { UpdateAnnouncementDto } from './dto/update-announcement.dto';
 export class AnnouncementsService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly push: PushService,
   ) {}
+
+  /**
+   * Phone alert for a published announcement, for everyone who didn't switch
+   * "Announcements & offers" off. The announcement itself always shows in the
+   * app and on the website. Announcements scheduled for later get no alert
+   * here (nothing runs at the scheduled time yet).
+   */
+  private alertIfLive(announcement: {
+    id: string;
+    title: string;
+    message: string | null;
+    status: string | null;
+    scheduled_at: Date | null;
+    link_url?: string | null;
+  }) {
+    const live =
+      announcement.status === 'published' &&
+      (!announcement.scheduled_at || announcement.scheduled_at <= new Date());
+    if (!live) return;
+    void this.push.sendToEveryone('announcements', {
+      title: announcement.title,
+      body: announcement.message ?? '',
+      data: { screen: 'notifications', announcementId: announcement.id, link: announcement.link_url ?? null },
+    });
+  }
 
   findAll() {
     return this.prisma.announcements.findMany({
@@ -59,8 +86,8 @@ export class AnnouncementsService {
     return announcement;
   } 
 
-  create(createAnnouncementDto: CreateAnnouncementDto) {
-    return this.prisma.announcements.create({
+  async create(createAnnouncementDto: CreateAnnouncementDto) {
+    const created = await this.prisma.announcements.create({
       data: {
         title: createAnnouncementDto.title,
         message: createAnnouncementDto.message,
@@ -75,6 +102,9 @@ export class AnnouncementsService {
             : null,
       },
     });
+
+    this.alertIfLive(created);
+    return created;
   }
   
   async update(
@@ -94,7 +124,7 @@ export class AnnouncementsService {
       );
     }
 
-    return this.prisma.announcements.update({
+    const updated = await this.prisma.announcements.update({
       where: {
         id,
       },
@@ -129,6 +159,13 @@ export class AnnouncementsService {
         updated_at: new Date(),
       },
     });
+
+    // Alert only when it goes live now (a draft being published), not on
+    // every edit of an announcement that is already published.
+    if (existing.status !== 'published') {
+      this.alertIfLive(updated);
+    }
+    return updated;
   }
 
   async remove(id: string) {

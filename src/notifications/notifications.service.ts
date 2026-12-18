@@ -1,16 +1,40 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { PushService, categoryForNotificationType } from '../push/push.service';
 import { CreateNotificationDto } from './dto/create-notification.dto';
 import { UpdateNotificationDto } from './dto/update-notification.dto';
 
 @Injectable()
 export class NotificationsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private readonly push: PushService,
+  ) {}
 
-  create(createNotificationDto: CreateNotificationDto) {
-    return this.prisma.notifications.create({
+  async create(createNotificationDto: CreateNotificationDto) {
+    // Saved first: it shows in the app and on the website whatever the
+    // user's alert settings are.
+    const notification = await this.prisma.notifications.create({
       data: createNotificationDto,
     });
+
+    // Then the phone alert, unless the user switched this topic off.
+    // Not awaited and never throws, so the admin's request can't fail on it.
+    void this.push.sendToUsers(
+      [notification.user_id],
+      categoryForNotificationType(notification.type),
+      {
+        title: notification.title,
+        body: notification.body ?? '',
+        data: {
+          notificationId: notification.id,
+          type: notification.type,
+          link: notification.link ?? notification.link_url ?? notification.action_url ?? null,
+        },
+      },
+    );
+
+    return notification;
   }
 
   findAll() {
