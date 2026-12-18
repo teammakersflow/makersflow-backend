@@ -20,24 +20,27 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { UpdateMySettingsDto } from './dto/update-my-settings.dto';
 
+const parseKeys = (keys?: string) =>
+  keys
+    ? keys
+        .split(',')
+        .map((key) => key.trim())
+        .filter(Boolean)
+    : undefined;
+
+// Guards are set per route (not on the class) so the public routes below
+// really are public. Every other route is admin-only, as before.
 @Controller('settings')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('admin')
 export class SettingsController {
   constructor(private readonly settingsService: SettingsService) {}
 
-  // Public/read route — leave unguarded
+  // Admin only: every setting
   @Get()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
   findAll(@Query('keys') keys?: string) {
-    const parsedKeys = keys
-      ? keys
-          .split(',')
-          .map((key) => key.trim())
-          .filter(Boolean)
-      : undefined;
-
-    return this.settingsService.findAll(parsedKeys);
+    return this.settingsService.findAll(parseKeys(keys));
   }
 
   // Admin only
@@ -56,31 +59,45 @@ export class SettingsController {
     return this.settingsService.upsert(createSettingDto);
   }
 
-    @Get('me')
-    @UseGuards(JwtAuthGuard, RolesGuard)
-    @Roles('student', 'admin')
-    getMySettings(@CurrentUser() currentUser: { id: string }) {
-      return this.settingsService.getMySettings(currentUser.id);
-    }
+  // Public: shipping fees and invoice seller details only (PUBLIC_SETTING_KEYS)
+  @Get('public')
+  findPublic(@Query('keys') keys?: string) {
+    return this.settingsService.findPublic(parseKeys(keys));
+  }
 
-  // Public/read route — leave unguarded
-  @Get(':key')
-  findOne(@Param('key') key: string) {
-    return this.settingsService.findOne(key);
+  // Public: one key from PUBLIC_SETTING_KEYS
+  @Get('public/:key')
+  findOnePublic(@Param('key') key: string) {
+    return this.settingsService.findOnePublic(key);
+  }
+
+  @Get('me')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('student', 'admin')
+  getMySettings(@CurrentUser() currentUser: { id: string }) {
+    return this.settingsService.getMySettings(currentUser.id);
   }
 
   @Patch('me')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('student', 'admin')
-updateMySettings(
-  @CurrentUser() currentUser: { id: string },
-  @Body() updateMySettingsDto: UpdateMySettingsDto,
-) {
-  return this.settingsService.updateMySettings(
-    currentUser.id,
-    updateMySettingsDto,
-  );
-}
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('student', 'admin')
+  updateMySettings(
+    @CurrentUser() currentUser: { id: string },
+    @Body() updateMySettingsDto: UpdateMySettingsDto,
+  ) {
+    return this.settingsService.updateMySettings(
+      currentUser.id,
+      updateMySettingsDto,
+    );
+  }
+
+  // Admin only: any one setting
+  @Get(':key')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  findOne(@Param('key') key: string) {
+    return this.settingsService.findOne(key);
+  }
 
   // Admin only
   @Patch(':key')
