@@ -9,12 +9,14 @@ import {
   UseGuards,
   Query,
   Request,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 
 import { OrdersService } from './orders.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
 import { BulkUpdateOrdersDto } from './dto/bulk-update-orders.dto';
+import { RequestRefundDto } from './dto/request-refund.dto';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -59,6 +61,17 @@ findMyOrder(
 ) {
   return this.ordersService.findMyOrder(req.user.id, id);
 }
+
+  // Student asks for a refund on their own order (website: Orders > Request refund)
+  @Post(':id/refund-request')
+  @UseGuards(JwtAuthGuard)
+  requestRefund(
+    @Request() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RequestRefundDto,
+  ) {
+    return this.ordersService.requestRefund(req.user.id, id, dto.reason);
+  }
 
   @Get(':id')
   @UseGuards(JwtAuthGuard, RolesGuard)
