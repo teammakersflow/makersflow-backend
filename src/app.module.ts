@@ -39,6 +39,7 @@ import { WishlistModule } from './wishlist/wishlist.module';
 import { CourseFavoritesModule } from './course-favorites/course-favorites.module';
 import { WatchLaterModule } from './watch-later/watch-later.module';
 import { PushTokensModule } from './push-tokens/push-tokens.module';
+import { NotificationPreferencesModule } from './notification-preferences/notification-preferences.module';
 import { FeedbackModule } from './feedback/feedback.module';
 import { SecurityLogsModule } from './security-logs/security-logs.module';
 import { StreaksModule } from './streaks/streaks.module';
@@ -100,6 +101,7 @@ import { KitsModule } from './kits/kits.module';
     CourseFavoritesModule,
     WatchLaterModule,
     PushTokensModule,
+    NotificationPreferencesModule,
     FeedbackModule,
     SecurityLogsModule,
     StreaksModule,
