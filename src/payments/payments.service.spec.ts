@@ -9,6 +9,7 @@ import { CouponsService } from '../coupons/coupons.service';
 import { ShippingRatesService } from '../shipping-rates/shipping-rates.service';
 import { Prisma } from '@prisma/client';
 import { BadRequestException } from '@nestjs/common';
+import { OrderNotifierService } from '../push/order-notifier.service';
 
 describe('PaymentsService', () => {
   let service: PaymentsService;
@@ -55,6 +56,8 @@ describe('PaymentsService', () => {
       async (callback: (tx: any) => Promise<any>) => callback(txMock),
     ),
   };
+
+  const orderNotifierMock = { statusChanged: jest.fn() };
 
   const configMock = {
     get: jest.fn((key: string) => {
@@ -123,6 +126,7 @@ describe('PaymentsService', () => {
           provide: ShippingRatesService,
           useValue: shippingRatesMock,
         },
+        { provide: OrderNotifierService, useValue: orderNotifierMock },
       ],
     }).compile();
 

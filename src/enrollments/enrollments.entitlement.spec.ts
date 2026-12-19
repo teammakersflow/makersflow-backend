@@ -31,6 +31,7 @@ import { StorageService } from '../storage/storage.service';
 import { StreaksService } from '../streaks/streaks.service';
 import { activeEnrollmentWhere } from './enrollment-access';
 import { EnrollmentsService } from './enrollments.service';
+import { OrderNotifierService } from '../push/order-notifier.service';
 
 const DAY = 24 * 60 * 60 * 1000;
 const past = () => new Date(Date.now() - DAY);
@@ -444,6 +445,7 @@ describe('B-2 course re-purchase guard (createRazorpayOrder)', () => {
         { provide: ProductsService, useValue: {} },
         { provide: CouponsService, useValue: {} },
         { provide: ShippingRatesService, useValue: {} },
+        { provide: OrderNotifierService, useValue: { statusChanged: jest.fn() } },
       ],
     }).compile();
     const service = ref.get(PaymentsService);
