@@ -687,6 +687,47 @@ export class PaymentsService {
   }
 
   // ─────────────────────────────────────────────
+  // ADMIN: PAYMENTS LIST
+  // ─────────────────────────────────────────────
+
+  /**
+   * Every payment row for the admin, newest first. Amounts as numbers (the
+   * admin adds them up). The Razorpay checkout signature is left out: the
+   * admin never needs it. `profiles` carries the payer's email and name, the
+   * shape the admin Payments page already reads.
+   */
+  async listForAdmin() {
+    const rows = await this.prisma.payments.findMany({
+      orderBy: { created_at: 'desc' },
+      select: {
+        id: true,
+        user_id: true,
+        razorpay_order_id: true,
+        razorpay_payment_id: true,
+        amount: true,
+        currency: true,
+        status: true,
+        failure_reason: true,
+        failure_code: true,
+        failure_description: true,
+        refund_id: true,
+        refund_amount: true,
+        refunded_at: true,
+        created_at: true,
+        updated_at: true,
+        users: { select: { email: true, full_name: true } },
+      },
+    });
+
+    return rows.map(({ users, amount, refund_amount, ...row }) => ({
+      ...row,
+      amount: Number(amount),
+      refund_amount: refund_amount == null ? null : Number(refund_amount),
+      profiles: users ? { email: users.email, full_name: users.full_name } : null,
+    }));
+  }
+
+  // ─────────────────────────────────────────────
   // RAZORPAY WEBHOOK
   // ─────────────────────────────────────────────
 
