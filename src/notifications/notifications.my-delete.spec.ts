@@ -1,3 +1,4 @@
+import { PushService } from '../push/push.service';
 /**
  * 2026-11-11 integration: DELETE /notifications/my/:id (student-scoped).
  * Real Nest pipeline, Passport JWT strategy and guards; Prisma is faked.
@@ -62,6 +63,7 @@ describe('DELETE /notifications/my/:id', () => {
         RolesGuard,
         NotificationsService,
         { provide: PrismaService, useValue: prisma },
+        { provide: PushService, useValue: { sendToUsers: jest.fn(), sendToEveryone: jest.fn() } },
       ],
     }).compile();
     app = ref.createNestApplication();

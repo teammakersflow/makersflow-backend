@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { OrderNotifierService } from '../push/order-notifier.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
@@ -17,7 +18,10 @@ export const REFUNDABLE_ORDER_STATUSES = ['paid', 'completed', 'delivered'];
 export class OrdersService {
   private readonly logger = new Logger(OrdersService.name);
 
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private readonly orderNotifier: OrderNotifierService,
+  ) {}
 
   /**
    * A student asks for a refund on one of their own orders.
@@ -74,6 +78,11 @@ export class OrdersService {
           where: { id: orderId, user_id: userId },
           include: { order_items: true },
         });
+      }).then((updated) => {
+        // In-app notice + phone alert (unless "Order updates" is off).
+        // Not awaited: the student's request doesn't wait for the alert.
+        if (updated) void this.orderNotifier.statusChanged(updated);
+        return updated;
       });
     } catch (error) {
       if (
@@ -150,11 +159,21 @@ export class OrdersService {
     });
   }
 
-  update(id: string, updateOrderDto: UpdateOrderDto) {
-    return this.prisma.orders.update({
+  async update(id: string, updateOrderDto: UpdateOrderDto) {
+    const before = updateOrderDto.status !== undefined
+      ? await this.prisma.orders.findUnique({ where: { id }, select: { status: true } })
+      : null;
+
+    const updated = await this.prisma.orders.update({
       where: { id },
       data: updateOrderDto,
     });
+
+    // Tell the student only when the status really changed.
+    if (before && before.status !== updated.status) {
+      void this.orderNotifier.statusChanged(updated);
+    }
+    return updated;
   }
 
   async bulkUpdate(bulkUpdateOrdersDto: BulkUpdateOrdersDto) {
@@ -164,10 +183,18 @@ export class OrdersService {
 
     for (const id of ids) {
       try {
-        await this.prisma.orders.update({
+        const before = data.status !== undefined
+          ? await this.prisma.orders.findUnique({ where: { id }, select: { status: true } })
+          : null;
+
+        const updated = await this.prisma.orders.update({
           where: { id },
           data,
         });
+
+        if (before && before.status !== updated.status) {
+          void this.orderNotifier.statusChanged(updated);
+        }
 
         succeeded.push(id);
       } catch (error) {

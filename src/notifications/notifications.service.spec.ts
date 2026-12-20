@@ -1,3 +1,4 @@
+import { PushService } from '../push/push.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { NotificationsService } from './notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -13,6 +14,7 @@ describe('NotificationsService', () => {
           provide: PrismaService,
           useValue: {},
         },
+        { provide: PushService, useValue: { sendToUsers: jest.fn(), sendToEveryone: jest.fn() } },
       ],
     }).compile();
 

@@ -1,3 +1,4 @@
+import { OrderNotifierService } from '../push/order-notifier.service';
 /**
  * POST /orders/:id/refund-request (HTTP).
  *
@@ -109,6 +110,7 @@ describe('POST /orders/:id/refund-request (HTTP)', () => {
         RolesGuard,
         OrdersService,
         { provide: PrismaService, useValue: prisma },
+        { provide: OrderNotifierService, useValue: { statusChanged: jest.fn() } },
       ],
     }).compile();
     app = ref.createNestApplication();
