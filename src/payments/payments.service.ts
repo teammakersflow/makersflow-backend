@@ -1,6 +1,8 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
+  ServiceUnavailableException,
   ConflictException,
   NotFoundException,
   UnauthorizedException,
@@ -23,10 +25,23 @@ import PDFDocument from 'pdfkit';
 import { StorageService } from '../storage/storage.service';
 import { ShippingRatesService } from '../shipping-rates/shipping-rates.service';
 import { CreateRefundDto } from './dto/create-refund.dto';
+import { OrderNotifierService } from '../push/order-notifier.service';
+
+/** The Razorpay ids of a payment. The checkout signature is only there when
+ *  the app verifies; a webhook is proven by its own signature instead. */
+interface PaymentRefs {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature?: string;
+}
+
+/** Razorpay events that mean "money received". */
+const PAID_EVENTS = new Set(['payment.captured', 'order.paid']);
 
 @Injectable()
 export class PaymentsService {
   private razorpay: Razorpay;
+  private readonly logger = new Logger(PaymentsService.name);
 
   constructor(
     private prisma: PrismaService,
@@ -36,6 +51,7 @@ export class PaymentsService {
     private readonly productsService: ProductsService,
     private couponsService: CouponsService,
     private readonly shippingRatesService: ShippingRatesService,
+    private readonly orderNotifier: OrderNotifierService,
   ) {
     const keyId = this.configService.get<string>('RAZORPAY_KEY_ID');
     const keySecret = this.configService.get<string>('RAZORPAY_KEY_SECRET');
@@ -667,6 +683,133 @@ export class PaymentsService {
       throw new BadRequestException('Invalid Razorpay payment signature');
     }
 
+    return this.fulfilVerifiedPayment(userId, payment, dto);
+  }
+
+  // ─────────────────────────────────────────────
+  // RAZORPAY WEBHOOK
+  // ─────────────────────────────────────────────
+
+  /**
+   * Razorpay calls this when money is received, even if the student closed
+   * the app before it could verify the payment. Creates the order exactly
+   * once: if the app already verified it (or does so at the same moment),
+   * nothing is created twice.
+   *
+   * - Refuses (503) until RAZORPAY_WEBHOOK_SECRET is set, so Razorpay keeps
+   *   retrying instead of the payment being dropped.
+   * - Rejects (400) a missing or wrong signature.
+   * - Ignores other events and payments this server never created.
+   * - Any other failure is thrown, so Razorpay retries it later.
+   */
+  async handleWebhook(rawBody: Buffer | undefined, signature: string | undefined) {
+    const secret = this.configService.get<string>('RAZORPAY_WEBHOOK_SECRET');
+    if (!secret) {
+      this.logger.error('Razorpay webhook received but RAZORPAY_WEBHOOK_SECRET is not set');
+      throw new ServiceUnavailableException('Razorpay webhook is not configured');
+    }
+    if (!rawBody || rawBody.length === 0 || !signature) {
+      throw new BadRequestException('Missing webhook body or signature');
+    }
+
+    const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+    const received = Buffer.from(signature, 'hex');
+    const wanted = Buffer.from(expected, 'hex');
+    if (received.length !== wanted.length || !crypto.timingSafeEqual(received, wanted)) {
+      this.logger.warn('Razorpay webhook with an invalid signature was rejected');
+      throw new BadRequestException('Invalid webhook signature');
+    }
+
+    let event: any;
+    try {
+      event = JSON.parse(rawBody.toString('utf8'));
+    } catch {
+      throw new BadRequestException('Webhook body is not valid JSON');
+    }
+
+    if (!PAID_EVENTS.has(event?.event)) {
+      return { handled: false, reason: `ignored event ${String(event?.event)}` };
+    }
+
+    const entity = event?.payload?.payment?.entity;
+    const razorpayOrderId: unknown = entity?.order_id;
+    const razorpayPaymentId: unknown = entity?.id;
+    if (typeof razorpayOrderId !== 'string' || typeof razorpayPaymentId !== 'string') {
+      return { handled: false, reason: 'no payment in event' };
+    }
+
+    const payment = await this.prisma.payments.findUnique({
+      where: { razorpay_order_id: razorpayOrderId },
+    });
+    if (!payment) {
+      // Not started through this server (another integration, or a test).
+      this.logger.warn(`Razorpay webhook for unknown order ${razorpayOrderId} ignored`);
+      return { handled: false, reason: 'unknown order' };
+    }
+
+    if (payment.status === 'captured') {
+      return { handled: false, reason: 'already confirmed' };
+    }
+    const existingOrder = await this.prisma.orders.findFirst({
+      where: { payment_id: payment.id },
+      select: { id: true },
+    });
+    if (existingOrder) {
+      return { handled: false, reason: 'already confirmed' };
+    }
+
+    try {
+      // Amount, currency and "captured" are re-checked against Razorpay's
+      // API inside, so the event body itself is not trusted for money.
+      const result = await this.fulfilVerifiedPayment(payment.user_id, payment, {
+        razorpay_order_id: razorpayOrderId,
+        razorpay_payment_id: razorpayPaymentId,
+      });
+      this.logger.log(`Order created from Razorpay webhook for ${razorpayOrderId}`);
+      return { handled: true, order_id: result?.order?.id ?? null };
+    } catch (error) {
+      // The app verified the same payment at the same moment: the unique
+      // razorpay_order_id on orders stopped the second order. Nothing to do.
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        return { handled: false, reason: 'already confirmed' };
+      }
+      this.logger.error(
+        `Razorpay webhook could not create the order for ${razorpayOrderId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Creates the order for a payment whose authenticity is already proven,
+   * either by the checkout signature (verifyPayment, from the app) or by the
+   * webhook signature (handleWebhook, from Razorpay). Shared so both paths do
+   * exactly the same checks and fulfilment. Then tells the student their
+   * payment is confirmed (in-app notification + phone alert); that step
+   * never throws.
+   */
+  private async fulfilVerifiedPayment(
+    userId: string,
+    payment: any,
+    refs: PaymentRefs,
+  ) {
+    const result = await this.createOrderForPayment(userId, payment, refs);
+    if (result?.order) {
+      void this.orderNotifier.statusChanged(result.order);
+    }
+    return result;
+  }
+
+  private async createOrderForPayment(
+    userId: string,
+    payment: any,
+    dto: PaymentRefs,
+  ) {
     const razorpayOrder = await this.razorpay.orders.fetch(
       dto.razorpay_order_id,
     );
@@ -1200,7 +1343,7 @@ export class PaymentsService {
 
   private async verifyDirectCoursePayment(
     userId: string,
-    dto: VerifyPaymentDto,
+    dto: PaymentRefs,
     payment: any,
     orderNotes: Record<string, any>,
   ) {

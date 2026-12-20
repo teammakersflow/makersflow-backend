@@ -11,7 +11,9 @@ import { ResponseInterceptor } from './common/interceptors/response.interceptor'
 };
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  // rawBody: the Razorpay webhook checks its signature over the exact bytes
+  // received. JSON parsing of every other route is unchanged.
+  const app = await NestFactory.create(AppModule, { rawBody: true });
   
   app.use(helmet());
 
