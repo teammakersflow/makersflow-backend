@@ -33,6 +33,18 @@ export class PaymentsController {
   ) {}
 
   /**
+   * Admin: every payment, newest first, with the payer's email and name.
+   * Used by the admin Payments page and the dashboard (failed payments,
+   * refunds, captured revenue).
+   */
+  @Get()
+  @UseGuards(RolesGuard)
+  @Roles('admin')
+  listForAdmin() {
+    return this.paymentsService.listForAdmin();
+  }
+
+  /**
    * Create Razorpay order
    */
   @Post('create-order')
