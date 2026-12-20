@@ -69,17 +69,44 @@ describe('ProductsService', () => {
     });
 
     it('should throw when stock is insufficient', async () => {
+      // The product is looked up first (to spot unlimited stock), then the
+      // guarded update finds too little stock and changes nothing.
+      prismaMock.products.findUnique.mockResolvedValue({
+        id: BigInt(1),
+        stock_quantity: 3,
+      });
       prismaMock.products.updateMany.mockResolvedValue({
         count: 0,
       });
 
       await expect(
         service.deductStock(BigInt(1), 5),
-      ).rejects.toThrow(BadRequestException);
+      ).rejects.toThrow('Insufficient inventory');
 
-      expect(
-        prismaMock.products.findUnique,
-      ).not.toHaveBeenCalled();
+      // Only the first lookup: nothing is re-read after a failed deduction.
+      expect(prismaMock.products.findUnique).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not deduct when stock is unlimited (negative)', async () => {
+      prismaMock.products.findUnique.mockResolvedValue({
+        id: BigInt(1),
+        stock_quantity: -1,
+      });
+
+      const result = await service.deductStock(BigInt(1), 5);
+
+      expect(prismaMock.products.updateMany).not.toHaveBeenCalled();
+      expect(result.stock_quantity).toBe(-1);
+    });
+
+    it('should throw when the product does not exist', async () => {
+      prismaMock.products.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.deductStock(BigInt(99), 1),
+      ).rejects.toThrow('Product not found');
+
+      expect(prismaMock.products.updateMany).not.toHaveBeenCalled();
     });
 
     it('should reject zero quantity', async () => {
