@@ -54,6 +54,12 @@ describe('alerts are triggered by the right changes', () => {
         create: jest.fn(async ({ data }: any) => ({ id: 'a1', ...data })),
         findUnique: jest.fn(async () => store.existing),
         update: jest.fn(async ({ data }: any) => ({ ...store.existing, ...data })),
+        updateMany: jest.fn(async ({ where }: any) => {
+          store.sent = store.sent ?? new Set();
+          if (store.sent.has(where.id)) return { count: 0 };
+          store.sent.add(where.id);
+          return { count: 1 };
+        }),
       },
     };
     const svc = new AnnouncementsService(prisma, push as any);
@@ -76,5 +82,34 @@ describe('alerts are triggered by the right changes', () => {
     await svc.update('a3', { title: 'Typo fixed' } as any);
     expect(push.sendToEveryone).not.toHaveBeenCalled();
     await flush();
+  });
+
+  it('announcements: a scheduled announcement alerts exactly once when its time comes', async () => {
+    const push = { sendToEveryone: jest.fn(async () => undefined) };
+    const sent = new Set<string>();
+    const due = { id: 's1', title: 'Scheduled', message: 'm', status: 'published', scheduled_at: new Date(Date.now() - 60e3), link_url: null };
+    const prisma: any = {
+      announcements: {
+        // Keeps returning it, as if two server copies saw it at the same time.
+        findMany: jest.fn(async () => [due]),
+        updateMany: jest.fn(async ({ where }: any) => {
+          if (sent.has(where.id)) return { count: 0 };
+          sent.add(where.id);
+          return { count: 1 };
+        }),
+      },
+    };
+    const svc = new AnnouncementsService(prisma, push as any);
+
+    await svc.sendDueScheduledAlerts();
+    await svc.sendDueScheduledAlerts();
+    await flush();
+
+    expect(push.sendToEveryone).toHaveBeenCalledTimes(1);
+    expect(push.sendToEveryone).toHaveBeenCalledWith('announcements', expect.objectContaining({ title: 'Scheduled' }));
+    const where = prisma.announcements.findMany.mock.calls[0][0].where;
+    expect(where.status).toBe('published');
+    expect(where.push_sent_at).toBeNull();
+    expect(where.scheduled_at.gte).toBeInstanceOf(Date);
   });
 });

@@ -1,6 +1,8 @@
 import {
   Injectable,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
 } from '@nestjs/common';
 
 import { PrismaService } from '../prisma/prisma.service';
@@ -9,19 +11,34 @@ import { CreateAnnouncementDto } from './dto/create-announcement.dto';
 import { UpdateAnnouncementDto } from './dto/update-announcement.dto';
 
 @Injectable()
-export class AnnouncementsService {
+export class AnnouncementsService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly push: PushService,
   ) {}
 
+  private timer?: ReturnType<typeof setInterval>;
+
+  /** Check for scheduled announcements that are due every 5 minutes. */
+  onModuleInit() {
+    if (process.env.NODE_ENV === 'test') return;
+    this.timer = setInterval(() => void this.sendDueScheduledAlerts(), 5 * 60 * 1000);
+    this.timer.unref?.();
+  }
+
+  onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+  }
+
   /**
    * Phone alert for a published announcement, for everyone who didn't switch
    * "Announcements & offers" off. The announcement itself always shows in the
-   * app and on the website. Announcements scheduled for later get no alert
-   * here (nothing runs at the scheduled time yet).
+   * app and on the website. Sends at most once per announcement: it first
+   * claims the announcement by setting push_sent_at, and only the call that
+   * claims it sends. Announcements scheduled for later are picked up by
+   * sendDueScheduledAlerts once their time comes.
    */
-  private alertIfLive(announcement: {
+  private async alertIfLive(announcement: {
     id: string;
     title: string;
     message: string | null;
@@ -29,15 +46,47 @@ export class AnnouncementsService {
     scheduled_at: Date | null;
     link_url?: string | null;
   }) {
+    const now = new Date();
     const live =
       announcement.status === 'published' &&
-      (!announcement.scheduled_at || announcement.scheduled_at <= new Date());
+      (!announcement.scheduled_at || announcement.scheduled_at <= now);
     if (!live) return;
+    try {
+      const claimed = await this.prisma.announcements.updateMany({
+        where: { id: announcement.id, push_sent_at: null },
+        data: { push_sent_at: now },
+      });
+      if (claimed.count !== 1) return;
+    } catch {
+      return;
+    }
     void this.push.sendToEveryone('announcements', {
       title: announcement.title,
       body: announcement.message ?? '',
       data: { screen: 'notifications', announcementId: announcement.id, link: announcement.link_url ?? null },
     });
+  }
+
+  /**
+   * Alerts for scheduled announcements whose time has come. Only looks back
+   * 24 hours, so nothing very old is ever sent.
+   */
+  async sendDueScheduledAlerts(now: Date = new Date()) {
+    try {
+      const due = await this.prisma.announcements.findMany({
+        where: {
+          status: 'published',
+          push_sent_at: null,
+          scheduled_at: { lte: now, gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) },
+        },
+        select: { id: true, title: true, message: true, status: true, scheduled_at: true, link_url: true },
+        orderBy: { scheduled_at: 'asc' },
+        take: 20,
+      });
+      for (const a of due) await this.alertIfLive(a);
+    } catch {
+      // Try again on the next run.
+    }
   }
 
   findAll() {
@@ -103,7 +152,7 @@ export class AnnouncementsService {
       },
     });
 
-    this.alertIfLive(created);
+    await this.alertIfLive(created);
     return created;
   }
   
@@ -163,7 +212,7 @@ export class AnnouncementsService {
     // Alert only when it goes live now (a draft being published), not on
     // every edit of an announcement that is already published.
     if (existing.status !== 'published') {
-      this.alertIfLive(updated);
+      await this.alertIfLive(updated);
     }
     return updated;
   }
