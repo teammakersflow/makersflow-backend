@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { CreateCourseDto } from './dto/create-course.dto';
 import { UpdateCourseDto } from './dto/update-course.dto';
@@ -12,9 +13,11 @@ export class CoursesService {
 ) {}
 
   create(createCourseDto: CreateCourseDto) {
-    return this.prisma.courses.create({
-      data: createCourseDto,
-    });
+    return this.prisma.courses
+      .create({
+        data: createCourseDto,
+      })
+      .catch(playProductIdTaken);
   }
 
 async findAll() {
@@ -50,10 +53,12 @@ async findOne(id: bigint) {
 
 
   update(id: bigint, updateCourseDto: UpdateCourseDto) {
-    return this.prisma.courses.update({
-      where: { id },
-      data: updateCourseDto,
-    });
+    return this.prisma.courses
+      .update({
+        where: { id },
+        data: updateCourseDto,
+      })
+      .catch(playProductIdTaken);
   }
 
   async bulkUpdate(
@@ -90,4 +95,20 @@ async findOne(id: bigint) {
       where: { id },
     });
   }
+}
+
+/**
+ * A Google Play product ID can sell only one course (unique in the database).
+ * Turns that clash into a clear 409 for the admin instead of a server error;
+ * every other error is passed on unchanged.
+ */
+function playProductIdTaken(error: unknown): never {
+  if (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2002' &&
+    JSON.stringify(error.meta?.target ?? '').includes('play_product_id')
+  ) {
+    throw new ConflictException('This Play product ID is already used by another course');
+  }
+  throw error;
 }
