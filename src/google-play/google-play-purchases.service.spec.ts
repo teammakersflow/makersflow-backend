@@ -132,8 +132,8 @@ describe('GooglePlayPurchasesService', () => {
   let service: GooglePlayPurchasesService;
 
   const dto = (over: Record<string, any> = {}) => ({
-    productId: PRODUCT,
-    purchaseToken: TOKEN,
+    product_id: PRODUCT,
+    purchase_token: TOKEN,
     ...over,
   });
 
@@ -189,10 +189,14 @@ describe('GooglePlayPurchasesService', () => {
     it('unlocks a paid purchase once: order, course purchase, kit claim, enrolment; then acknowledges', async () => {
       const res = await service.verifyForUser(
         USER,
-        dto({ priceAmountMicros: '1199000000', currency: 'INR' }),
+        dto({
+          price_amount_micros: '1199000000',
+          currency: 'INR',
+          order_id: 'GPA.FAKE-FROM-APP',
+        }),
       );
 
-      expect(res).toMatchObject({ status: 'owned', course_id: '7' });
+      expect(res).toMatchObject({ status: 'unlocked', course_id: 7 });
       expect(prisma.orders.create).toHaveBeenCalledTimes(1);
       const order = prisma.orders.create.mock.calls[0][0].data;
       expect(order).toMatchObject({
@@ -239,7 +243,7 @@ describe('GooglePlayPurchasesService', () => {
         }),
       );
       const again = await service.verifyForUser(USER, dto());
-      expect(again.status).toBe('owned');
+      expect(again.status).toBe('unlocked');
       expect(prisma.orders.create).toHaveBeenCalledTimes(1);
       expect(play.acknowledge).toHaveBeenCalledTimes(1);
     });
@@ -250,7 +254,7 @@ describe('GooglePlayPurchasesService', () => {
       );
       expect(await service.verifyForUser(USER, dto())).toEqual({
         status: 'pending',
-        course_id: '7',
+        course_id: 7,
       });
       expect(prisma.orders.create).not.toHaveBeenCalled();
       expect(play.acknowledge).not.toHaveBeenCalled();

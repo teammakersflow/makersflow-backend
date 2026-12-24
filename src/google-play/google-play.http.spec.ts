@@ -70,8 +70,8 @@ describe('Google Play routes (HTTP)', () => {
   beforeEach(() => jest.clearAllMocks());
 
   const good = {
-    productId: 'course_arduino_advanced',
-    purchaseToken: 'token-abcdefghijklmnop',
+    product_id: 'course_arduino_advanced',
+    purchase_token: 'token-abcdefghijklmnop',
   };
 
   it('verify needs a login', async () => {
@@ -81,9 +81,9 @@ describe('Google Play routes (HTTP)', () => {
 
   it('verify rejects a bad product ID, a short token, a bad price and unknown fields', async () => {
     for (const body of [
-      { ...good, productId: 'Course-UPPER' },
-      { ...good, purchaseToken: 'short' },
-      { ...good, priceAmountMicros: '12.5' },
+      { ...good, product_id: 'Course-UPPER' },
+      { ...good, purchase_token: 'short' },
+      { ...good, price_amount_micros: '12.5' },
       { ...good, currency: 'inr' },
       { ...good, userId: 'someone-else' },
     ]) {
@@ -100,7 +100,12 @@ describe('Google Play routes (HTTP)', () => {
     const res = await http()
       .post('/payments/google-play/verify')
       .set('Authorization', bearer)
-      .send({ ...good, priceAmountMicros: '1199000000', currency: 'INR' })
+      .send({
+        ...good,
+        order_id: 'GPA.123',
+        price_amount_micros: '1199000000',
+        currency: 'INR',
+      })
       .expect(200);
     expect(res.body).toEqual({
       status: 'owned',

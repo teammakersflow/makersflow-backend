@@ -23,9 +23,9 @@ import { VerifyPlayPurchaseDto } from './dto/verify-play-purchase.dto';
 
 /** What the app gets back from POST /payments/google-play/verify. */
 export type PlayVerifyResult =
-  | { status: 'owned'; course_id: string; order_id: string | null }
-  | { status: 'pending'; course_id: string }
-  | { status: 'cancelled'; course_id: string };
+  | { status: 'unlocked'; course_id: number; order_id: string | null }
+  | { status: 'pending'; course_id: number }
+  | { status: 'cancelled'; course_id: number };
 
 const ACKNOWLEDGED = 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED';
 
@@ -90,7 +90,7 @@ export class GooglePlayPurchasesService {
     this.requireConfigured();
 
     const course = await this.prisma.courses.findUnique({
-      where: { play_product_id: dto.productId },
+      where: { play_product_id: dto.product_id },
       select: {
         id: true,
         title: true,
@@ -105,7 +105,7 @@ export class GooglePlayPurchasesService {
     }
 
     const known = await this.prisma.play_purchases.findUnique({
-      where: { purchase_token: dto.purchaseToken },
+      where: { purchase_token: dto.purchase_token },
     });
     if (known && known.user_id !== userId) {
       throw new ConflictException('This purchase belongs to another account');
@@ -116,7 +116,7 @@ export class GooglePlayPurchasesService {
 
     let purchase: ProductPurchaseV2;
     try {
-      purchase = await this.play.getProductPurchase(dto.purchaseToken);
+      purchase = await this.play.getProductPurchase(dto.purchase_token);
     } catch (error) {
       if (error instanceof PlayPurchaseNotFoundError) {
         throw new BadRequestException(
@@ -127,7 +127,7 @@ export class GooglePlayPurchasesService {
     }
 
     const lines = purchase.productLineItem ?? [];
-    const line = lines.find((l) => l.productId === dto.productId);
+    const line = lines.find((l) => l.productId === dto.product_id);
     if (!line || lines.length !== 1) {
       throw new BadRequestException('This purchase is for a different product');
     }
@@ -146,14 +146,14 @@ export class GooglePlayPurchasesService {
     }
 
     const state = purchase.purchaseStateContext?.purchaseState;
-    const priceMicros = dto.priceAmountMicros
-      ? BigInt(dto.priceAmountMicros)
+    const priceMicros = dto.price_amount_micros
+      ? BigInt(dto.price_amount_micros)
       : null;
     const row = await this.prisma.play_purchases.upsert({
-      where: { purchase_token: dto.purchaseToken },
+      where: { purchase_token: dto.purchase_token },
       create: {
-        purchase_token: dto.purchaseToken,
-        product_id: dto.productId,
+        purchase_token: dto.purchase_token,
+        product_id: dto.product_id,
         google_order_id: purchase.orderId ?? null,
         user_id: userId,
         course_id: course.id,
@@ -171,11 +171,11 @@ export class GooglePlayPurchasesService {
     });
 
     if (state === 'PENDING') {
-      return { status: 'pending', course_id: course.id.toString() };
+      return { status: 'pending', course_id: Number(course.id) };
     }
     if (state === 'CANCELLED') {
       await this.revoke(row.purchase_token, 'cancelled');
-      return { status: 'cancelled', course_id: course.id.toString() };
+      return { status: 'cancelled', course_id: Number(course.id) };
     }
     if (state !== 'PURCHASED') {
       // An unknown state never unlocks and never removes access.
@@ -186,19 +186,19 @@ export class GooglePlayPurchasesService {
     if (row.status === 'refunded' || row.status === 'cancelled') {
       // Google still says PURCHASED, but we already took access away after a
       // refund notification. Never re-grant from a stale read.
-      return { status: 'cancelled', course_id: course.id.toString() };
+      return { status: 'cancelled', course_id: Number(course.id) };
     }
 
     const orderId = await this.grant(row.id, userId, course, purchase);
     await this.ensureAcknowledged(
       row.id,
-      dto.productId,
-      dto.purchaseToken,
+      dto.product_id,
+      dto.purchase_token,
       purchase,
     );
     return {
-      status: 'owned',
-      course_id: course.id.toString(),
+      status: 'unlocked',
+      course_id: Number(course.id),
       order_id: orderId,
     };
   }
@@ -246,7 +246,7 @@ export class GooglePlayPurchasesService {
           payment_provider: 'google_play',
           items: [
             {
-              course_id: course.id.toString(),
+              course_id: Number(course.id),
               title: course.title,
               quantity: 1,
               unit_price: total.toFixed(2),
