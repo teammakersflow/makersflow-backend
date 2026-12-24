@@ -146,9 +146,13 @@ export class GooglePlayPurchasesService {
     }
 
     const state = purchase.purchaseStateContext?.purchaseState;
-    const priceMicros = dto.price_amount_micros
-      ? BigInt(dto.price_amount_micros)
-      : null;
+    // Optional and only for the admin's order amount: a bad value is dropped.
+    const priceMicros =
+      dto.price_amount_micros && /^\d{1,15}$/.test(dto.price_amount_micros)
+        ? BigInt(dto.price_amount_micros)
+        : null;
+    const currency =
+      dto.currency && /^[A-Z]{3}$/.test(dto.currency) ? dto.currency : null;
     const row = await this.prisma.play_purchases.upsert({
       where: { purchase_token: dto.purchase_token },
       create: {
@@ -160,12 +164,12 @@ export class GooglePlayPurchasesService {
         status: state === 'CANCELLED' ? 'cancelled' : 'pending',
         is_test: Boolean(purchase.testPurchaseContext),
         price_micros: priceMicros,
-        currency: dto.currency ?? null,
+        currency,
       },
       update: {
         google_order_id: purchase.orderId ?? undefined,
         ...(priceMicros !== null
-          ? { price_micros: priceMicros, currency: dto.currency ?? null }
+          ? { price_micros: priceMicros, currency }
           : {}),
       },
     });

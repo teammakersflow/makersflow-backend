@@ -235,6 +235,20 @@ describe('GooglePlayPurchasesService', () => {
       expect(order.items[0].price_source).toBe('course_price');
     });
 
+    it('drops a malformed optional price instead of failing the purchase', async () => {
+      const res = await service.verifyForUser(
+        USER,
+        dto({ price_amount_micros: 'NaN', currency: 'inr' }),
+      );
+      expect(res.status).toBe('unlocked');
+      const order = prisma.orders.create.mock.calls[0][0].data;
+      expect(order.total_amount.toFixed(2)).toBe('999.00');
+      expect(prisma.rows.get(TOKEN)).toMatchObject({
+        price_micros: null,
+        currency: null,
+      });
+    });
+
     it('is safe to call again: no second order, no second acknowledge', async () => {
       await service.verifyForUser(USER, dto());
       play.getProductPurchase.mockResolvedValue(

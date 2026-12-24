@@ -25,15 +25,19 @@ export class VerifyPlayPurchaseDto {
   @Length(0, 200)
   order_id?: string | null;
 
-  /** The price the app showed, in micros (from Google). Admin display only. */
+  /**
+   * The price the app showed, in micros (from Google). Admin display only:
+   * a malformed value is ignored by the service, never a reason to refuse
+   * the purchase.
+   */
   @IsOptional()
   @IsString()
-  @Matches(/^\d{1,15}$/, { message: 'Invalid price' })
+  @Length(0, 32)
   price_amount_micros?: string;
 
-  /** ISO currency of that price, e.g. INR. Admin display only. */
+  /** ISO currency of that price, e.g. INR. Admin display only; ignored if malformed. */
   @IsOptional()
   @IsString()
-  @Matches(/^[A-Z]{3}$/, { message: 'Invalid currency' })
+  @Length(0, 8)
   currency?: string;
 }

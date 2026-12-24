@@ -79,12 +79,10 @@ describe('Google Play routes (HTTP)', () => {
     expect(purchases.verifyForUser).not.toHaveBeenCalled();
   });
 
-  it('verify rejects a bad product ID, a short token, a bad price and unknown fields', async () => {
+  it('verify rejects a bad product ID, a short token and unknown fields', async () => {
     for (const body of [
       { ...good, product_id: 'Course-UPPER' },
       { ...good, purchase_token: 'short' },
-      { ...good, price_amount_micros: '12.5' },
-      { ...good, currency: 'inr' },
       { ...good, userId: 'someone-else' },
     ]) {
       await http()
@@ -94,6 +92,15 @@ describe('Google Play routes (HTTP)', () => {
         .expect(400);
     }
     expect(purchases.verifyForUser).not.toHaveBeenCalled();
+  });
+
+  it('verify does not refuse a purchase over a malformed optional price', async () => {
+    await http()
+      .post('/payments/google-play/verify')
+      .set('Authorization', bearer)
+      .send({ ...good, price_amount_micros: 'NaN', currency: 'inr' })
+      .expect(200);
+    expect(purchases.verifyForUser).toHaveBeenCalled();
   });
 
   it('verify passes the logged-in student and the purchase to the service', async () => {
