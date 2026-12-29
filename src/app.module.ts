@@ -41,6 +41,7 @@ import { WatchLaterModule } from './watch-later/watch-later.module';
 import { PushTokensModule } from './push-tokens/push-tokens.module';
 import { NotificationPreferencesModule } from './notification-preferences/notification-preferences.module';
 import { PushModule } from './push/push.module';
+import { GooglePlayModule } from './google-play/google-play.module';
 import { FeedbackModule } from './feedback/feedback.module';
 import { SecurityLogsModule } from './security-logs/security-logs.module';
 import { StreaksModule } from './streaks/streaks.module';
@@ -104,6 +105,7 @@ import { KitsModule } from './kits/kits.module';
     PushTokensModule,
     NotificationPreferencesModule,
     PushModule,
+    GooglePlayModule,
     FeedbackModule,
     SecurityLogsModule,
     StreaksModule,

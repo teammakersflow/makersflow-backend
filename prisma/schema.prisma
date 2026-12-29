@@ -175,10 +175,13 @@ model courses {
   images           String[]           @default([])
   hsn_code         String?            @default("999294")
   kit_id           String?            @db.Uuid
+  /// Google Play one-time product ID that sells this course in the app (null = not sold in the app)
+  play_product_id  String?            @unique
   certificates     certificates[]
   course_favorites course_favorites[]
   course_purchases course_purchases[]
   kits             kits?              @relation(fields: [kit_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  play_purchases   play_purchases[]
   profiles         profiles?          @relation(fields: [instructor_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "courses_created_by_fkey")
   enrollments      enrollments[]
   modules          modules[]
@@ -407,7 +410,10 @@ model orders {
   updated_at          DateTime?          @default(now()) @db.Timestamptz(6)
   estimated_delivery  DateTime?          @db.Date
   shipment_status     String?
+  /// Who took the money: 'razorpay' (website, kits) or 'google_play' (courses bought in the app)
+  payment_provider    String             @default("razorpay")
   course_purchases    course_purchases[]
+  play_purchases      play_purchases[]
   included_kit_claims included_kit_claims[]
   invoices            invoices?
   included_kit_claim_attempts included_kit_claim_attempts[]
@@ -822,6 +828,7 @@ model public_users {
   updated_at            DateTime?  @default(now()) @db.Timestamptz(6)
   orders                orders[]   
   payments              payments[] 
+  play_purchases        play_purchases[]
   included_kit_claims   included_kit_claims[]
   profiles              profiles?
 
@@ -981,5 +988,34 @@ model included_kit_claim_attempts {
   orders                orders             @relation(fields: [order_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([claim_id])
+  @@schema("public")
+}
+
+/// A course bought in the app through Google Play billing. One row per Google purchase token.
+model play_purchases {
+  id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  purchase_token  String       @unique
+  product_id      String
+  google_order_id String?
+  user_id         String       @db.Uuid
+  course_id       BigInt
+  order_id        String?      @unique @db.Uuid
+  /// pending | purchased | cancelled | refunded
+  status          String       @default("pending")
+  acknowledged    Boolean      @default(false)
+  is_test         Boolean      @default(false)
+  /// Price the app showed (from Google), for the admin only: never used for access
+  price_micros    BigInt?
+  currency        String?
+  purchased_at    DateTime?    @db.Timestamptz(6)
+  refunded_at     DateTime?    @db.Timestamptz(6)
+  created_at      DateTime     @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime     @default(now()) @updatedAt @db.Timestamptz(6)
+  users           public_users @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  courses         courses      @relation(fields: [course_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  orders          orders?      @relation(fields: [order_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([user_id], map: "idx_play_purchases_user")
+  @@index([status], map: "idx_play_purchases_status")
   @@schema("public")
 }
