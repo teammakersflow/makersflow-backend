@@ -366,8 +366,18 @@ export class GooglePlayPurchasesService {
     const row = await this.prisma.play_purchases.findUnique({
       where: { purchase_token: purchaseToken },
     });
-    if (!row || row.status === 'refunded' || row.status === 'cancelled')
+    if (!row || row.status === 'refunded') return false;
+    if (row.status === 'cancelled') {
+      // A refund can arrive as "cancelled" first and as a voided purchase
+      // second. Access is already removed; only record that it was a refund.
+      if (reason === 'refunded') {
+        await this.prisma.play_purchases.update({
+          where: { id: row.id },
+          data: { status: 'refunded' },
+        });
+      }
       return false;
+    }
 
     await this.prisma.$transaction(async (tx) => {
       await tx.play_purchases.update({
