@@ -389,6 +389,24 @@ describe('GooglePlayPurchasesService', () => {
       expect(await service.revoke(TOKEN, 'refunded')).toBe(false);
       expect(await service.revoke('unknown-token-123', 'refunded')).toBe(false);
     });
+
+    it('a refund after a cancellation is recorded as refunded, without revoking twice', async () => {
+      await service.verifyForUser(USER, dto());
+      expect(await service.revoke(TOKEN, 'cancelled')).toBe(true);
+      const refundedAt = prisma.rows.get(TOKEN).refunded_at;
+      prisma.orders.update.mockClear();
+      prisma.enrollments.updateMany.mockClear();
+
+      expect(await service.revoke(TOKEN, 'refunded')).toBe(false);
+      expect(prisma.rows.get(TOKEN).status).toBe('refunded');
+      expect(prisma.rows.get(TOKEN).refunded_at).toBe(refundedAt);
+      expect(prisma.orders.update).not.toHaveBeenCalled();
+      expect(prisma.enrollments.updateMany).not.toHaveBeenCalled();
+
+      // A late "cancelled" never turns a refund back into a cancellation.
+      expect(await service.revoke(TOKEN, 'cancelled')).toBe(false);
+      expect(prisma.rows.get(TOKEN).status).toBe('refunded');
+    });
   });
 
   describe('handleNotification', () => {
